@@ -45,6 +45,10 @@ GRID_PARAMS = {
    "local_mating": False,  # toggle for only mating within cell
 }
 
+def create_positions(n, cell_size):
+   """Return n (x, y) positions inside one cell, shape (n, 2)"""
+   return np.random.uniform(0, cell_size, size=(n, 2))
+
 def step_prey(prey, efforts, params):
    """
    Prey step where the prey population either grows (when prey growth beats 
