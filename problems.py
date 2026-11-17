@@ -11,8 +11,10 @@ import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
 from algorithms import GA_PARAMS, create_population, next_gen
 
-# Prey and predation parameters:
-# prey_strt, base_pred, grd_str, grw_rate, carry_cap
+# Column positions in each cell's genome array
+EFFORT, BEARD, X, Y = 0, 1, 2, 3
+
+# Environmental parameters:
 ENV_PARAMS = {
     #Prey and predation:
     "prey_strt": 50,       # starting population of prey
@@ -28,6 +30,19 @@ ENV_PARAMS = {
    "top_food_max": 5,      # maximum amount of food for top demand
    # Green beard:
    "gb_shr": 0.5,          # fraction of each beard's food put into share pool
+}
+
+# Grid parameters:
+GRID_PARAMS = {
+   "grid_w": 4,
+   "grid_h": 4,
+   "cell_size": 10.0,      # same units as move_size and radius
+   "radius": 2.0,
+   "move_size": 0.5,
+   "n_moves": 3,           # number of moves that can be taken in a step
+   "neutral_eff": 0.5,     # fixed cutoff between attract and repel
+   "migrate_prob": 0.0,    # chance of scavenger moving to new cell
+   "local_mating": False,  # toggle for only mating within cell
 }
 
 def step_prey(prey, efforts, params):
