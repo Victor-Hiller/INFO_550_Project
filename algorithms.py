@@ -57,7 +57,7 @@ def create_random_efforts(n):
   """Returns array of n uniform random effort values."""
   return np.random.uniform(0, 1, size=n)
 
-def create_population(params):
+def create_population(params, n=None):
   """
   Generates scavenger population for start of run. 
   When rand_eff=True, scavengers have a uniform random effort at start,
@@ -68,15 +68,18 @@ def create_population(params):
   This returns an array with the shape of (scav_strt, 2), column 0 contains 
   effort (float in [0,1]) and column 1 contains beard (0.0 or 1.0).
   """
+  if n is None:
+    n = params["scav_strt"]
+
   if params["rand_eff"]:
-    efforts = create_random_efforts(params["scav_strt"])
+    efforts = create_random_efforts(n)
   else:
-    efforts = create_fixed_effort(params["scav_strt"], params["scav_eff"])
+    efforts = create_fixed_effort(n, params["scav_eff"])
 
   if params["gb_switch"]:
-    beards = (np.random.random(params["scav_strt"]) < params["gb_strt"]).astype(float)
+    beards = (np.random.random(n) < params["gb_strt"]).astype(float)
   else:
-    beards = np.zeros(params["scav_strt"])
+    beards = np.zeros(n)
 
   genomes = np.column_stack([efforts, beards])
   return genomes
