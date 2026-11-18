@@ -17,11 +17,11 @@ EFFORT, BEARD, X, Y = 0, 1, 2, 3
 # Environmental parameters:
 ENV_PARAMS = {
     #Prey and predation:
-    "prey_strt": 50,       # starting population of prey
-    "base_pred": 15,       # number of prey eaten per step
-    "def_str": 0.5,        # unit of defense that cancels amount of predation
-    "grw_rate": 0.5,       # rate of logisitic growth of prey population
-    "carry_cap": 100,      # growth slows as prey approaches this number
+   "prey_strt": 50.0,     # starting population of prey
+   "base_pred": 15,       # number of prey eaten per step
+   "def_str": 0.5,        # unit of defense that cancels amount of predation
+   "grw_rate": 0.5,       # rate of logisitic growth of prey population
+   "carry_cap": 100,      # growth slows as prey approaches this number
    # Food allocation:
    "wste_per_prey": 1,     # amount of waste made by a single prey
    "gthr_min": 0.4,        # minimum effort threshold for gathering
@@ -34,8 +34,8 @@ ENV_PARAMS = {
 
 # Grid parameters:
 GRID_PARAMS = {
-   "grid_w": 4,
-   "grid_h": 4,
+   "grid_w": 3,
+   "grid_h": 3,
    "cell_size": 10.0,      # same units as move_size and radius
    "radius": 2.0,
    "move_size": 0.5,
@@ -44,6 +44,8 @@ GRID_PARAMS = {
    "migrate_prob": 0.0,    # chance of scavenger moving to new cell
    "local_mating": False,  # toggle for only mating within cell
 }
+
+TOTAL_PARAMS = {**ENV_PARAMS, **GA_PARAMS, **GRID_PARAMS}
 
 def create_positions(n, cell_size):
    """Return n (x, y) positions inside one cell, shape (n, 2)"""
@@ -59,6 +61,21 @@ def create_cell_genomes(n, params):
    pos = create_positions(n, params["cell_size"])
 
    return np.column_stack([traits, pos])
+
+def create_world(params):
+   """
+   Build the starting state for the grid.
+   Returns:
+      prey: array of shape (grid_h, grid_w), one prey value per cell
+      cells: list of lists, cell[r][c] is that cell's genome array
+   """
+   counts = np.full([params["grid_h"], params["grid_w"]], params["scav_strt"])
+   
+   prey = np.full([params["grid_h"], params["grid_w"]], params["prey_strt"], dtype=float)
+
+   cells = [[create_cell_genomes(counts[r, c], params) for c in range(params["grid_w"])] for r in range(params["grid_h"])]
+
+   return prey, cells
 
 def step_prey(prey, efforts, params):
    """
