@@ -77,6 +77,33 @@ def create_world(params):
 
    return prey, cells
 
+def get_directions(pos, efforts, params):
+   """
+   For every scavenger in one cell, work out which way it wants to move.
+   Returns: (n, 2) array of unit direction vectors (zero if no preference)
+   """
+   vecs = pos[None, :, :] - pos[:, None, :]
+   dis = np.linalg.norm(vecs, axis=2)
+   safe_dis = np.where(dis > 0, dis, 1)
+   unit_vecs = vecs / safe_dis[:, :, None]
+
+   neighbors = (dis < params["radius"]) & (dis > 0)
+   eff_weights = params["neutral_eff"] - efforts
+   pair_weights = eff_weights[None, :] * neighbors
+
+   weighted_vecs = unit_vecs * pair_weights[:, :, None]
+   total = np.sum(weighted_vecs, axis=1)
+   length = np.linalg.norm(total, axis=1)
+   safe_length = np.where(length > 0, length, 1)
+
+   dir_array = total / safe_length[:, None]
+
+   return dir_array
+
+
+
+
+
 def step_prey(prey, efforts, params):
    """
    Prey step where the prey population either grows (when prey growth beats 
