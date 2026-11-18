@@ -49,6 +49,17 @@ def create_positions(n, cell_size):
    """Return n (x, y) positions inside one cell, shape (n, 2)"""
    return np.random.uniform(0, cell_size, size=(n, 2))
 
+def create_cell_genomes(n, params):
+   """
+   Build one cell's genome array, shape (n, 4):
+   columns are effort, beard, x, y.
+   """
+   traits = create_population(params, n)
+
+   pos = create_positions(n, params["cell_size"])
+
+   return np.column_stack([traits, pos])
+
 def step_prey(prey, efforts, params):
    """
    Prey step where the prey population either grows (when prey growth beats 
