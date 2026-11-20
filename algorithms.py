@@ -49,6 +49,14 @@ GA_PARAMS = {
   "gb_flip": 0.01,    # probability of flipping beard gene in both directions
 }
 
+SELECTION_PARAMS = {
+  "alloc": "tiered",    # "tiered" (tiers of food allocation) or "prop" (individual proportional selection)
+  "n_groups": 3,        # number of competing populations in group selection
+  "grp_mut_frac": 0.2,  # fraction of each group's scavengers that are mutated
+  "eval_steps": 10,     # steps each group runs before evaluation for next generation
+  "gens": 50,           # rounds of group selection
+}
+
 def create_fixed_effort(n, effort):
   """Returns array of n effort values."""
   return np.full(n, effort)
