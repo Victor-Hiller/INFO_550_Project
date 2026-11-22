@@ -100,9 +100,11 @@ def get_directions(pos, efforts, params):
 
    return dir_array
 
-
-
-
+def move_scavengers(genomes, params):
+   """
+   Move every scavenger in a cell n_moves times, each of length move_size.
+   Updates X and Y columns and returns genomes.
+   """
 
 def step_prey(prey, efforts, params):
    """
@@ -152,6 +154,24 @@ def scav_effort_to_food(prey, efforts, params):
       food_pool = food_pool - food[i]
 
    return food
+
+def scav_effort_to_food_prop(prey, efforts, params):
+   """
+   Individual selection allocation: entire food pool is split in proportion to each 
+   scavenger's effort with the total effort of the population. When no gathering 
+   occurs for the population, no food is awarded to any of them.
+   Returns an array of food amounts, shape (n,).
+   """
+   food_pool = prey * params["wste_per_prey"]
+   food = np.zeros(len(efforts))
+   tot_effs = efforts.sum()
+
+   if tot_effs == 0:
+      return food
+
+   food = food_pool * efforts / tot_effs
+   return food
+   
 
 def share_food(food, genomes, params):
    """
