@@ -9,7 +9,7 @@ each other.
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
-from algorithms import GA_PARAMS, create_population, next_gen
+from algorithms import GA_PARAMS, SELECTION_PARAMS, create_population, next_gen
 
 # Column positions in each cell's genome array
 EFFORT, BEARD, X, Y = 0, 1, 2, 3
@@ -45,7 +45,7 @@ GRID_PARAMS = {
    "local_mating": False,  # toggle for only mating within cell
 }
 
-TOTAL_PARAMS = {**ENV_PARAMS, **GA_PARAMS, **GRID_PARAMS}
+TOTAL_PARAMS = {**ENV_PARAMS, **GA_PARAMS, **GRID_PARAMS, **SELECTION_PARAMS}
 
 def create_positions(n, cell_size):
    """Return n (x, y) positions inside one cell, shape (n, 2)"""
@@ -118,7 +118,7 @@ def step_prey(prey, efforts, params):
    new_prey = prey + grw_prey - real_pred
    return max(0, new_prey)
 
-def scav_effort_to_food(prey, efforts, params):
+def scav_effort_to_food_tiered(prey, efforts, params):
    """
    Turns the scavengers' efforts into food based on the total amount of prey
    (food_pool = wste_per_prey * prey). Assigns food based off the level of effort 
@@ -172,7 +172,6 @@ def scav_effort_to_food_prop(prey, efforts, params):
    food = food_pool * efforts / tot_effs
    return food
    
-
 def share_food(food, genomes, params):
    """
    Only when green-beard population (bearders) is present, this function is used to 
@@ -197,8 +196,9 @@ def run_env(params, seed, steps, record=True):
    Runs the environment with a random seed and selected amount of steps, note params
    must be dictionary {**ENV_PARAMS, **GA_PARAMS}, and toggle for recording genome. 
    Start of function generates the scavenger population with either fixed or randomized
-   effort (toggled with rand_eff). If record=True, the genomes each step for the 
-   population will be recorded and returned at the end.
+   effort (toggled with rand_eff). Option for how food is awarded to the scavengers,
+   either tiered or proportional food allocation. If record=True, the genomes each step
+   for the population will be recorded and returned at the end.
    After runs through steps in the following order:
       - Prey population calculation
       - Food pool distribution (sharing only if gb_switch=True)
@@ -229,7 +229,14 @@ def run_env(params, seed, steps, record=True):
    for t in range(steps):
       efforts = genomes[:,0]
       prey = step_prey(prey, efforts, params)
-      food = scav_effort_to_food(prey, efforts, params)
+
+      if params["alloc"] == "tiered":
+         food = scav_effort_to_food_tiered(prey, efforts, params)
+      elif params["alloc"] == "proportional":
+         food = scav_effort_to_food_prop(prey, efforts, params)
+      else:
+         raise ValueError(f"Unknown allocation: {params["alloc"]}")
+
       if params["gb_switch"]:
          food = share_food(food, genomes, params)
 
