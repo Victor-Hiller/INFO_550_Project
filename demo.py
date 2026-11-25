@@ -34,7 +34,7 @@ def run_scenario(scenario):
     a scenario to have entries "overrides" and "seed" to run properly.
     Returns results from the run and parameters used.
     """
-    params = {**prb.ENV_PARAMS, **alg.GA_PARAMS}
+    params = {**prb.TOTAL_PARAMS}
     params.update(scenario["overrides"])
     prey_h, pop_h, _, extra = prb.run_env(params, scenario["seed"], STEPS, record=True)
     
