@@ -44,13 +44,13 @@ GA_PARAMS = {
   "mut_sd": 0.03,     # gaussian noise added to offspring's effot
   "rand_eff": True,   # switch for randomizing effort at start, random is uniform in [0,1]
   # Green-beard
-  "gb_switch": True,  # switch for toggling on and off green-beard population
+  "gb_switch": False,  # switch for toggling on and off green-beard population
   "gb_strt": 0.2,     # fraction of starting population that has green-beard
   "gb_flip": 0.01,    # probability of flipping beard gene in both directions
 }
 
 SELECTION_PARAMS = {
-  "alloc": "tiered",    # "tiered" (tiers of food allocation) or "prop" (individual proportional selection)
+  "alloc": "proportional",    # "tiered" (tiers of food allocation) or "proportional" (individual proportional selection)
   "n_groups": 3,        # number of competing populations in group selection
   "grp_mut_frac": 0.2,  # fraction of each group's scavengers that are mutated
   "eval_steps": 10,     # steps each group runs before evaluation for next generation
@@ -73,7 +73,7 @@ def create_population(params, n=None):
   When gb_switch=True, this allows for the start to contain a subpopulation
   of green-beard scavengers, when gb_switch=False, there are no green-beards
   at the start.
-  This returns an array with the shape of (scav_strt, 2), column 0 contains 
+  This returns an array with the shape of (n, 2), column 0 contains 
   effort (float in [0,1]) and column 1 contains beard (0.0 or 1.0).
   """
   if n is None:
@@ -92,6 +92,30 @@ def create_population(params, n=None):
   genomes = np.column_stack([efforts, beards])
   return genomes
 
+def mutate_group(genomes, params):
+  """
+  Returns a single mutated copy of parent group, parent is unchanged.
+  Takes n_mut scavengers (where n_mut = round(population * grp_mut_frac)) of
+  the parent group and adds a random Gaussian draw with a standard deviation
+  equal to mut_sd for noise. For selection, takes a random choice from the
+  population n_mut times without replacement. If gb_switch=True, column 1 has
+  a chance to flip either 0 or 1 for beard equal to gb_flip only for mutated
+  scavengers. Returns a final copy of parent group with mutated scavengers.
+  """
+  new = genomes.copy()
+  n = len(new)
+  n_mut = int(np.round(params["grp_mut_frac"] * n))
+
+  idx = np.random.choice(n, size=n_mut, replace=False)
+  noise = np.random.normal(0, params["mut_sd"], size=n_mut)
+  new[idx, 0] = np.clip((new[idx,0] + noise), 0, 1)
+
+  if params["gb_switch"] and params["gb_flip"] > 0:
+    flips = np.random.random(n_mut) < params["gb_flip"]
+    new[idx, 1] = np.where(flips, 1 - new[idx,1], new[idx,1])
+
+  return new
+
 def next_gen(genomes, food, params):
   """
   Produces the next generation of scavengers after a step, with survivors and
@@ -101,6 +125,7 @@ def next_gen(genomes, food, params):
   added and is clipped to [0,1]. End returns a concatenated array of both suvivors
   and the new offspring to the genome population.
   """
+  width = genomes.shape[1]
   whole = np.round(food)
 
   survivors = whole >= 1
@@ -121,9 +146,19 @@ def next_gen(genomes, food, params):
       flips = np.random.random(n_offspring) < params["gb_flip"]
       child_gb = np.where(flips, 1 - child_gb, child_gb)
 
-    children = np.column_stack([child_effort, child_gb])
+    cols = [child_effort, child_gb]
+
+    if width > 2:
+      pos_noise = np.random.normal(0, params["spawn_sd"], size=(n_offspring, 2))
+      child_pos = genomes[idx_a][:, [X, Y]] + pos_noise
+      child_pos = np.clip(child_pos, 0, params["cell_size"])
+      cols.append(child_pos[:, 0])
+      cols.append(child_pos[:, 1])
+      pass
+
+    children = np.column_stack(cols)
   else:
-    children = np.empty((0,2))
+    children = np.empty((0, width))
 
   return np.concatenate([genomes[survivors], children])
 
