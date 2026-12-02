@@ -43,6 +43,7 @@ GRID_PARAMS = {
    "neutral_eff": 0.5,     # fixed cutoff between attract and repel
    "migrate_prob": 0.0,    # chance of scavenger moving to new cell
    "local_mating": False,  # toggle for only mating within cell
+   "spawn_sd": 1,
 }
 
 TOTAL_PARAMS = {**ENV_PARAMS, **GA_PARAMS, **GRID_PARAMS, **SELECTION_PARAMS}
@@ -317,6 +318,62 @@ def evaluate_group(genomes, params, prey_strt):
 
    score = total / params["eval_steps"]
    return score, prey
+
+def summarize_run(prey_h, pop_h, mean_h, params):
+   """
+   Produces summary statistics for an individual selection run. Tells when 
+   the prey population collapses (when prey is 10% of carry capacitiy) and
+   when scavenger population freezes (step after last diff index i +1).
+   Returns dictionary of extinct, ext_step, final_mean, final_prey, final_pop,
+   final_def, first_collapse, first_zero, peak_pop, frozen, freez_step.
+   """
+   n = len(pop_h)
+   extinct = pop_h[-1] == 0
+   ext_step = n - 1 if extinct else None
+
+   valid = ~np.isnan(np.array(mean_h))
+   final_mean = float(mean_h[np.where(valid)[0][-1]])
+   final_pop = int(pop_h[-1])
+   final_prey = float(prey_h[-1])
+
+   prey_zero = np.where(np.array(prey_h) == 0)[0]
+   threshold = 0.1 * params["carry_cap"]
+   collapse_arr = np.where(np.array(prey_h) < threshold)[0]
+
+   first_collapse = int(collapse_arr[0]) if len(collapse_arr) > 0 else None
+   first_zero = int(prey_zero[0]) if len(prey_zero) > 0 else None
+
+   frozen = n >= 5 and not extinct and len(set(pop_h[-5:])) == 1
+   changes = np.where(np.diff(pop_h) != 0)[0]
+   freeze_step = (int(changes[-1]) + 1 if len(changes) > 0 else 0) if frozen else None
+   
+   return {"extinct": extinct, "ext_step": ext_step, "final_mean": final_mean,
+           "final_prey": final_prey, "final_pop": final_pop, 
+           "final_def": (final_pop * (1 - final_mean)), "first_collapse": first_collapse,
+           "first_zero": first_zero, "peak_pop": max(pop_h), "frozen": frozen,
+           "freeze_step": freeze_step}
+
+def summarize_group_run(prey_h, score_h, mean_h, gene_h, params):
+   """
+   Produces summary statistics for an group selection run.
+   Returns dictionary of strt_mean, final_mean, mean_diff, final_score,
+   final_prey, n_gens, first_collapse, stopped_early.
+   """
+   strt_mean = float(np.mean(gene_h[0][:,0]))
+   final_mean = float(mean_h[-1])
+   final_score = float(score_h[-1])
+   mean_diff = final_mean - strt_mean
+   final_prey = float(prey_h[-1])
+   n_gens = int(len(prey_h))
+
+   threshold = 0.1 * params["carry_cap"]
+   collapse_arr = np.where(np.array(prey_h) < threshold)[0]
+   first_collapse = int(collapse_arr[0]) if len(collapse_arr) > 0 else None
+   stopped_early = n_gens < params["gens"]
+
+   return {"strt_mean": strt_mean, "final_mean": final_mean, "mean_diff": mean_diff,
+           "final_score": final_score, "final_prey": final_prey, "n_gens": n_gens,
+           "first_collapse": first_collapse, "stopped_early": stopped_early}
 
 def plot_populations(prey_h, pop_h):
    """
