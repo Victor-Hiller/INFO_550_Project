@@ -81,7 +81,7 @@ def create_world(params):
 def get_directions(pos, efforts, params):
    """
    For every scavenger in one cell, work out which way it wants to move.
-   Returns: (n, 2) array of unit direction vectors (zero if no preference)
+   Returns: dir_array and has_nb.
    """
    vecs = pos[None, :, :] - pos[:, None, :]
    dis = np.linalg.norm(vecs, axis=2)
@@ -98,14 +98,44 @@ def get_directions(pos, efforts, params):
    safe_length = np.where(length > 0, length, 1)
 
    dir_array = total / safe_length[:, None]
+   has_nb = neighbors.any(axis=1)
 
-   return dir_array
+   return dir_array, has_nb
 
 def move_scavengers(genomes, params):
    """
    Move every scavenger in a cell n_moves times, each of length move_size.
-   Updates X and Y columns and returns genomes.
+   Direction comes from get_directions (effort-based attract/repulsion vector).
+   When a scavenger has no neighbors it moves in a random direction, while 
+   if they have no net force from neighbors they remain still.
+   Returns copy of genomes with modified position.
    """
+   new = genomes.copy()
+   pos = new[:, [X, Y]]
+
+   for _ in range(params["n_moves"]):
+      dirs, has_nb = get_directions(pos, new[:,EFFORT], params)
+      lonely = ~has_nb
+      lone_ang = np.random.uniform(0, 2*np.pi, size=lonely.sum())
+      dirs[lonely] = np.column_stack((np.cos(lone_ang), np.sin(lone_ang)))
+      pos = pos + params["move_size"] * dirs
+      pos = np.clip(pos, 0, params["cell_size"])
+
+   new[:, [X, Y]] = pos
+   return new
+
+def move_world(cells, params):
+   """
+   Apply move_scavengers to every cell and return a new grid of genome arrays.
+   Scavengers stay in their own cell, input is not modified.
+   """
+   new_cells = []
+   for r in range(params["grid_h"]):
+      row = []
+      for c in range(params["grid_w"]):
+         row.append(move_scavengers(cells[r][c], params))
+      new_cells.append(row)
+   return new_cells
 
 def step_prey(prey, efforts, params):
    """
