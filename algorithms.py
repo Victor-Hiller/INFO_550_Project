@@ -37,24 +37,29 @@ probability to be flipped.
 import random
 import numpy as np
 
+# Column positions in each cell's genome array
+EFFORT, BEARD, X, Y = 0, 1, 2, 3
+
 GA_PARAMS = {
   # Scavenger parameters
   "scav_strt": 20,    # starting population of scavengers
   "scav_eff": 0.75,   # effort amount for population when fixed
   "mut_sd": 0.03,     # gaussian noise added to offspring's effot
   "rand_eff": True,   # switch for randomizing effort at start, random is uniform in [0,1]
+  "radius": 2.0,      # radius a scavenger can "sense" around itself within the grid   
   # Green-beard
-  "gb_switch": False,  # switch for toggling on and off green-beard population
+  "gb_switch": False, # switch for toggling on and off green-beard population
   "gb_strt": 0.2,     # fraction of starting population that has green-beard
   "gb_flip": 0.01,    # probability of flipping beard gene in both directions
 }
 
 SELECTION_PARAMS = {
   "alloc": "proportional",    # "tiered" (tiers of food allocation) or "proportional" (individual proportional selection)
-  "n_groups": 3,        # number of competing populations in group selection
-  "grp_mut_frac": 0.2,  # fraction of each group's scavengers that are mutated
-  "eval_steps": 10,     # steps each group runs before evaluation for next generation
-  "gens": 50,           # rounds of group selection
+  "n_groups": 3,              # number of competing populations in group selection
+  "grp_mut_frac": 0.2,        # fraction of each group's scavengers that are mutated
+  "eval_steps": 10,           # steps each group runs before evaluation for next generation
+  "gens": 50,                 # rounds of group selection
+  "local_mating": False,      # toggle for only mating within cell
 }
 
 def create_fixed_effort(n, effort):
@@ -115,6 +120,39 @@ def mutate_group(genomes, params):
     new[idx, 1] = np.where(flips, 1 - new[idx,1], new[idx,1])
 
   return new
+
+def pair_parents(genomes, elig, params):
+  """
+  Runs greedy random matching within scavengers eligible to be parents 
+  (boolean mask over genomes). 
+  Returns int array shape (k, 2): each row is parent pair (A, B) as row
+  indices into genomes. No index appears twice, if no pairs shape (0, 2).
+  """
+  idx = np.where(elig)[0]
+  m = len(idx)
+  pos = genomes[idx][:, [X, Y]]
+  vecs = pos[None, :, :] - pos[:, None, :]
+  dis = np.linalg.norm(vecs, axis=2)
+  near = (dis < params["radius"]) & (dis > 0)
+  used = np.zeros(m, dtype=bool)
+  pairs = []
+
+  for i in np.random.permutation(m):
+    if used[i]:
+      continue
+    cand = np.where(near[i] & ~used)[0]
+    
+    if len(cand) == 0:
+      continue
+    j = np.random.choice(cand)
+    used[i], used[j] = True, True
+    if np.random.random() < 0.5:
+      A, B = i, j
+    else:
+      A, B = j, i
+    pairs.append((idx[A], idx[B]))
+    
+  return np.array(pairs, dtype=int).reshape(-1, 2)
 
 def next_gen(genomes, food, params):
   """
