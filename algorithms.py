@@ -44,9 +44,11 @@ GA_PARAMS = {
   # Scavenger parameters
   "scav_strt": 20,    # starting population of scavengers
   "scav_eff": 0.75,   # effort amount for population when fixed
-  "mut_sd": 0.03,     # gaussian noise added to offspring's effot
+  "mut_sd": 0.03,     # gaussian noise added to offspring's effort
   "rand_eff": True,   # switch for randomizing effort at start, random is uniform in [0,1]
-  "radius": 2.0,      # radius a scavenger can "sense" around itself within the grid   
+  "radius": 2.0,      # radius a scavenger can "sense" around itself within the grid
+  "repro": "sexual",  # changes how reproduction functions, either sexual or asexual
+  "cull_frac": 0.0,   # fraction of survivors removed each step    
   # Green-beard
   "gb_switch": False, # switch for toggling on and off green-beard population
   "gb_strt": 0.2,     # fraction of starting population that has green-beard
@@ -154,6 +156,70 @@ def pair_parents(genomes, elig, params):
     
   return np.array(pairs, dtype=int).reshape(-1, 2)
 
+def create_children_sexual(genomes, offsprings, params):
+  """
+  Chooses scavengers with offsprings > 0 to form parent indexes A and B. Using the
+  average of the parent's efforts to make the child's effort with added Gaussian
+  noise as mutation, clipping too. Beard gene is recieved from parent A with the
+  possibility of the beard flipping.
+  Returns (n, width) array of new children genomes.
+  """
+  width = genomes.shape[1]
+  parent_ids = np.where(offsprings > 0)[0]
+  n_offspring = offsprings.sum()
+
+  idx_a = np.random.choice(parent_ids, size=n_offspring)
+  idx_b = np.random.choice(parent_ids, size=n_offspring)
+
+  child_effort = (genomes[idx_a, EFFORT] + genomes[idx_b, EFFORT]) / 2
+  child_effort = child_effort + np.random.normal(0, params["mut_sd"], n_offspring)
+  child_effort = np.clip(child_effort, 0, 1)
+  child_gb = genomes[idx_a, BEARD]
+
+  if params["gb_switch"] and params["gb_flip"] > 0:
+    flips = np.random.random(n_offspring) < params["gb_flip"]
+    child_gb = np.where(flips, 1 - child_gb, child_gb)
+
+  cols = [child_effort, child_gb]
+
+  if width > 2:
+    pos_noise = np.random.normal(0, params["spawn_sd"], size=(n_offspring, 2))
+    child_pos = genomes[idx_a][:, [X, Y]] + pos_noise
+    child_pos = np.clip(child_pos, 0, params["cell_size"])
+    cols.append(child_pos[:, 0])
+    cols.append(child_pos[:, 1])
+
+  return np.column_stack(cols)
+
+def create_children_asexual(genomes, offsprings, params):
+  """
+  Makes each child a mutated copy of a single parent; parents with n offspring
+  generate n children.
+  Returns an array shape (n_offspring, width).
+  """
+  width = genomes.shape[1]
+  par_idx = np.repeat(np.arange(len(genomes)), offsprings)
+  n_offspring = offsprings.sum()
+
+  child_effort = genomes[par_idx, EFFORT] + np.random.normal(0, params["mut_sd"], n_offspring)
+  child_effort = np.clip(child_effort, 0, 1)
+  child_gb = genomes[par_idx, BEARD]
+
+  if params["gb_switch"] and params["gb_flip"] > 0:
+    flips = np.random.random(n_offspring) < params["gb_flip"]
+    child_gb = np.where(flips, 1 - child_gb, child_gb)
+
+  cols = [child_effort, child_gb]
+
+  if width > 2:
+    pos_noise = np.random.normal(0, params["spawn_sd"], size=(n_offspring, 2))
+    child_pos = genomes[par_idx][:, [X, Y]] + pos_noise
+    child_pos = np.clip(child_pos, 0, params["cell_size"])
+    cols.append(child_pos[:, 0])
+    cols.append(child_pos[:, 1])
+
+  return np.column_stack(cols)
+
 def next_gen(genomes, food, params):
   """
   Produces the next generation of scavengers after a step, with survivors and
@@ -199,11 +265,3 @@ def next_gen(genomes, food, params):
     children = np.empty((0, width))
 
   return np.concatenate([genomes[survivors], children])
-
-class RandomAgent:
-  def __str__(self):
-    return "Random Agent"
-  def getMove(self, problem):
-    moves = problem.getLegalMoves()
-    return moves[random.randrange(len(moves))]
-  
