@@ -42,17 +42,18 @@ EFFORT, BEARD, X, Y = 0, 1, 2, 3
 
 GA_PARAMS = {
   # Scavenger parameters
-  "scav_strt": 20,    # starting population of scavengers
-  "scav_eff": 0.75,   # effort amount for population when fixed
-  "mut_sd": 0.03,     # gaussian noise added to offspring's effort
-  "rand_eff": True,   # switch for randomizing effort at start, random is uniform in [0,1]
-  "radius": 2.0,      # radius a scavenger can "sense" around itself within the grid
-  "repro": "sexual",  # changes how reproduction functions, either sexual or asexual
-  "cull_frac": 0.0,   # fraction of survivors removed each step    
+  "scav_strt": 20,      # starting population of scavengers
+  "scav_eff": 0.75,     # effort amount for population when fixed
+  "mut_sd": 0.03,       # gaussian noise added to offspring's effort
+  "rand_eff": True,     # switch for randomizing effort at start, random is uniform in [0,1]
+  "radius": 2.0,        # radius a scavenger can "sense" around itself within the grid
+  "repro": "sexual",    # changes how reproduction functions, either sexual or asexual
+  "survival": "food",   # changes how death is survival within generations, food or cull
+  "cull_frac": 0.0,     # fraction of survivors removed each step    
   # Green-beard
-  "gb_switch": False, # switch for toggling on and off green-beard population
-  "gb_strt": 0.2,     # fraction of starting population that has green-beard
-  "gb_flip": 0.01,    # probability of flipping beard gene in both directions
+  "gb_switch": False,   # switch for toggling on and off green-beard population
+  "gb_strt": 0.2,       # fraction of starting population that has green-beard
+  "gb_flip": 0.01,      # probability of flipping beard gene in both directions
 }
 
 SELECTION_PARAMS = {
@@ -220,48 +221,62 @@ def create_children_asexual(genomes, offsprings, params):
 
   return np.column_stack(cols)
 
+def survive_food(genomes, food):
+  """
+  Scavengers are able to survive when its rounded food is greater than or equal
+  to 1. If under, scavenger dies and is removed during next_gen.
+  Returns array of surviving genomes shape (k, width).
+  """
+  whole = np.round(food)
+  survivors = whole >= 1
+
+  return genomes[survivors]
+
+def survive_cull(genomes, params):
+  """
+  Survival is done at random, where a random portion of the population equal to
+  cull_frac is removed during next_gen.
+  Returns array of surviving genomes shape (k, width).
+  """
+  n_cull = int(np.round(params["cull_frac"] * len(genomes)))
+  if n_cull == 0:
+    return genomes
+
+  culled = np.random.choice(len(genomes), size=n_cull, replace= False)
+
+  return np.delete(genomes, culled, axis=0)
+
 def next_gen(genomes, food, params):
   """
-  Produces the next generation of scavengers after a step, with survivors and
-  new offspring that comes from scavengers that have more than two food. The
-  new child's genome is done through intermediate crossover, containing the 
-  average of both parent's genes. This new child genome then has Gaussian noise
-  added and is clipped to [0,1]. End returns a concatenated array of both suvivors
-  and the new offspring to the genome population.
+  Produces the next generation of scavengers after a step. Children are built
+  first from the full population so scavengers that are about to die can still
+  reproduce. Scavengers with two or more (rounded) food earn (rounded food - 1)
+  children each. The parameter repro picks how children are made ("sexual": 
+  averaged parent efforts, "asexual": mutated copy of one parent). Survivors are
+  then chosen from the full population by parameter survival ("food": survive with
+  at least one rounded food, "cull": a random cull_frac of the population dies
+  regardless of food). Children are never culled.
+  Returns survivors and children concatenated into one genome array.
   """
   width = genomes.shape[1]
   whole = np.round(food)
-
-  survivors = whole >= 1
   offsprings = np.maximum(0, whole - 1).astype(int)
 
-  parent_ids = np.where(offsprings > 0)[0]
-  n_offspring = offsprings.sum()
-
-  if n_offspring > 0:
-    idx_a = np.random.choice(parent_ids, size=n_offspring)
-    idx_b = np.random.choice(parent_ids, size=n_offspring)
-    child_effort = (genomes[idx_a, 0] + genomes[idx_b, 0]) / 2
-    child_effort = child_effort + np.random.normal(0, params["mut_sd"], n_offspring)
-    child_effort = np.clip(child_effort, 0, 1)
-    child_gb = genomes[idx_a, 1]
-
-    if params["gb_switch"] and params["gb_flip"] > 0:
-      flips = np.random.random(n_offspring) < params["gb_flip"]
-      child_gb = np.where(flips, 1 - child_gb, child_gb)
-
-    cols = [child_effort, child_gb]
-
-    if width > 2:
-      pos_noise = np.random.normal(0, params["spawn_sd"], size=(n_offspring, 2))
-      child_pos = genomes[idx_a][:, [X, Y]] + pos_noise
-      child_pos = np.clip(child_pos, 0, params["cell_size"])
-      cols.append(child_pos[:, 0])
-      cols.append(child_pos[:, 1])
-      pass
-
-    children = np.column_stack(cols)
+  if offsprings.sum() > 0:
+    if params["repro"] == "sexual":
+      children = create_children_sexual(genomes, offsprings, params)
+    elif params["repro"] == "asexual":
+      children = create_children_asexual(genomes, offsprings, params)
+    else:
+      raise ValueError(f"Unknown reproduction: {params['repro']}")
   else:
     children = np.empty((0, width))
+
+  if params["survival"] == "food":
+    survivors = survive_food(genomes, food)
+  elif params["survival"] == "cull":
+    survivors = survive_cull(genomes, params)
+  else:
+    raise ValueError(f"Unknown survival: {params['survival']}")
 
   return np.concatenate([genomes[survivors], children])
