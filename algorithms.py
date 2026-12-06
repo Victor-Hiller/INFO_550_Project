@@ -34,7 +34,6 @@ gathered, a fraction of it is split into a communal pool that is equally shared 
 all green-beards. This genetic trait is inherited from a single parent and has the 
 probability to be flipped.
 '''
-import random
 import numpy as np
 
 # Column positions in each cell's genome array
@@ -48,8 +47,6 @@ GA_PARAMS = {
   "rand_eff": True,     # switch for randomizing effort at start, random is uniform in [0,1]
   "radius": 2.0,        # radius a scavenger can "sense" around itself within the grid
   "repro": "sexual",    # changes how reproduction functions, either sexual or asexual
-  "survival": "food",   # changes how death is survival within generations, food or cull
-  "cull_frac": 0.0,     # fraction of survivors removed each step    
   # Green-beard
   "gb_switch": False,   # switch for toggling on and off green-beard population
   "gb_strt": 0.2,       # fraction of starting population that has green-beard
@@ -62,6 +59,8 @@ SELECTION_PARAMS = {
   "grp_mut_frac": 0.2,        # fraction of each group's scavengers that are mutated
   "eval_steps": 10,           # steps each group runs before evaluation for next generation
   "gens": 50,                 # rounds of group selection
+  "survival": "food",         # changes how death is survival within generations, food or cull
+  "cull_frac": 0.0,           # fraction of population removed each step    
   "local_mating": False,      # toggle for only mating within cell
 }
 
@@ -124,53 +123,76 @@ def mutate_group(genomes, params):
 
   return new
 
-def pair_parents(genomes, elig, params):
+def pair_parents_global(genomes, offsprings):
   """
-  Runs greedy random matching within scavengers eligible to be parents 
-  (boolean mask over genomes). 
-  Returns int array shape (k, 2): each row is parent pair (A, B) as row
-  indices into genomes. No index appears twice, if no pairs shape (0, 2).
+  Runs random choice selection globally for parent pairing in sexual
+  reproduction. Each scavenger with earned offspring appear as parent A 
+  once per child; parent B is random from other scavengers that are eligible
+  anywhere in the population.
+  Returns idx_a and idx_b same length (empty if no pairs).
   """
-  idx = np.where(elig)[0]
-  m = len(idx)
-  pos = genomes[idx][:, [X, Y]]
+  parent_ids = np.where(offsprings > 0)[0]
+  n_parents = len(parent_ids)
+  n_offspring = offsprings.sum()
+
+  if n_parents < 2:
+    return np.array([], dtype=int), np.array([], dtype=int)
+
+  idx_a = np.repeat(np.arange(len(genomes)), offsprings)
+  place_a = np.searchsorted(parent_ids, idx_a)
+  offsets = np.random.randint(1, n_parents, size=n_offspring)
+  idx_b = parent_ids[(place_a + offsets) % n_parents]
+  return idx_a, idx_b
+
+def pair_parents_local(genomes, offsprings, params):
+  """
+  Every scavenger is put into parent index A once child is earned;
+  parent index B is a random eligible neighbor of parent A (never A itself). 
+  Children whose parent A has no neighbor are dropped.
+  Returns int arrays idx_a, idx_b same length (empty if no pairs).
+  """
+  parent_ids = np.where(offsprings > 0)[0]
+  n_parents = len(parent_ids)
+  n_offspring = offsprings.sum()
+
+  if n_parents < 2:
+    return np.array([], dtype=int), np.array([], dtype=int)
+
+  pos = genomes[parent_ids][:, [X, Y]]
   vecs = pos[None, :, :] - pos[:, None, :]
   dis = np.linalg.norm(vecs, axis=2)
   near = (dis < params["radius"]) & (dis > 0)
-  used = np.zeros(m, dtype=bool)
-  pairs = []
 
-  for i in np.random.permutation(m):
-    if used[i]:
-      continue
-    cand = np.where(near[i] & ~used)[0]
-    
-    if len(cand) == 0:
-      continue
-    j = np.random.choice(cand)
-    used[i], used[j] = True, True
-    if np.random.random() < 0.5:
-      A, B = i, j
-    else:
-      A, B = j, i
-    pairs.append((idx[A], idx[B]))
-    
-  return np.array(pairs, dtype=int).reshape(-1, 2)
+  parent_idx = np.repeat(np.arange(len(genomes)), offsprings)
+  place_a = np.searchsorted(parent_ids, parent_idx)
+
+  neighbors = near[place_a]
+  scores = np.random.random((n_offspring, n_parents))
+  allowed = np.where(neighbors, scores, -1)
+  chosen = np.argmax(allowed, axis=1)
+  has_nb = neighbors.any(axis=1)
+  idx_a, chosen = parent_idx[has_nb], chosen[has_nb]
+
+  idx_b = parent_ids[chosen]
+  return idx_a, idx_b
 
 def create_children_sexual(genomes, offsprings, params):
   """
-  Chooses scavengers with offsprings > 0 to form parent indexes A and B. Using the
-  average of the parent's efforts to make the child's effort with added Gaussian
-  noise as mutation, clipping too. Beard gene is recieved from parent A with the
-  possibility of the beard flipping.
+  Determines parent pairs by either pair_parents_local, if local_mating = True,
+  or pair_parents_global. Both can result in fewer than offsprings.sum() or none.
+  Using the average of the parent's efforts to make the child's effort with added 
+  Gaussian noise as mutation, clipping too. Beard gene is received from parent A 
+  with the possibility of the beard flipping.
   Returns (n, width) array of new children genomes.
   """
   width = genomes.shape[1]
-  parent_ids = np.where(offsprings > 0)[0]
-  n_offspring = offsprings.sum()
 
-  idx_a = np.random.choice(parent_ids, size=n_offspring)
-  idx_b = np.random.choice(parent_ids, size=n_offspring)
+  if params["local_mating"]:
+    idx_a, idx_b = pair_parents_local(genomes, offsprings, params)
+  else:
+    idx_a, idx_b = pair_parents_global(genomes, offsprings)
+
+  n_offspring = len(idx_a)
 
   child_effort = (genomes[idx_a, EFFORT] + genomes[idx_b, EFFORT]) / 2
   child_effort = child_effort + np.random.normal(0, params["mut_sd"], n_offspring)
@@ -279,4 +301,4 @@ def next_gen(genomes, food, params):
   else:
     raise ValueError(f"Unknown survival: {params['survival']}")
 
-  return np.concatenate([genomes[survivors], children])
+  return np.concatenate([survivors, children])
