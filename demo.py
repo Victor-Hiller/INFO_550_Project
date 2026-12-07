@@ -1,7 +1,3 @@
-import problems as prb
-import algorithms as alg
-import matplotlib.pyplot as plt
-
 '''
 This file will contain the code needed to run a demonstration of your project. 
 
@@ -19,6 +15,14 @@ Scenarios:
 2) Green-beard population but no survival
 3) Green-beard population with survival
 '''
+import problems as prb
+import algorithms as alg
+import numpy as np
+import matplotlib.pyplot as plt
+
+# Column positions in each cell's genome array
+EFFORT, BEARD, X, Y = 0, 1, 2, 3
+
 SCENARIOS = [
     {"label": "Scene 1", "overrides": {"gb_switch": False}, "seed": 0},
     {"label": "Scene 2", "overrides": {"gb_strt": 0.5, "gb_shr": 0.75}, "seed": 5},
@@ -39,6 +43,17 @@ def run_scenario(scenario):
     prey_h, pop_h, _, extra = prb.run_env(params, scenario["seed"], STEPS, record=True)
     
     return params, prey_h, pop_h, extra
+
+def world_positions(cells, params):
+    """Pooled genomes with positions shifted to grid coordinates."""
+    shifted = []
+    for r in range(params["grid_h"]):
+        for c in range(params["grid_w"]):
+            copy = cells[r][c].copy()
+            copy[:, X] = (c * params["cell_size"]) + copy[:, X]
+            copy[:, Y] = (r * params["cell_size"]) + copy[:, Y]
+            shifted.append(copy)
+    return np.concatenate(shifted)
 
 def main():
     """
