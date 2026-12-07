@@ -30,23 +30,22 @@ ENV_PARAMS = {
    "top_food_max": 5,      # maximum amount of food for top demand
    # Green beard:
    "gb_shr": 0.5,          # fraction of each beard's food put into share pool
+   "gb_scope": "global",   # determines if green-beard sharing is global or local
 }
 
 # Grid parameters:
 GRID_PARAMS = {
-   "grid_w": 3,
-   "grid_h": 3,
+   "grid_w": 3,            # grid width boxes
+   "grid_h": 3,            # grid height boxes
    "cell_size": 10.0,      # same units as move_size and radius
-   "radius": 2.0,
-   "move_size": 0.5,
+   "move_size": 0.5,       # size a single movement is for a scavenger
    "n_moves": 3,           # number of moves that can be taken in a step
    "neutral_eff": 0.5,     # fixed cutoff between attract and repel
    "migrate_prob": 0.0,    # chance of scavenger moving to new cell
-   "local_mating": False,  # toggle for only mating within cell
-   "spawn_sd": 1,
+   "spawn_sd": 1,          # standard deviation of how far offspring spawns from parent
 }
 
-TOTAL_PARAMS = {**ENV_PARAMS, **GA_PARAMS, **GRID_PARAMS, **SELECTION_PARAMS}
+TOTAL_PARAMS = {**ENV_PARAMS, **GA_PARAMS, **GRID_PARAMS, **SELECTION_PARAMS}          
 
 def create_positions(n, cell_size):
    """Return n (x, y) positions inside one cell, shape (n, 2)"""
@@ -58,7 +57,6 @@ def create_cell_genomes(n, params):
    columns are effort, beard, x, y.
    """
    traits = create_population(params, n)
-
    pos = create_positions(n, params["cell_size"])
 
    return np.column_stack([traits, pos])
@@ -202,8 +200,63 @@ def scav_effort_to_food_prop(prey, efforts, params):
 
    food = food_pool * efforts / tot_effs
    return food
+
+def label_cluster(adj):
+   """
+   Labels scavengers in same cluster, based off symmetric boolean 
+   adjacency matrix (n, n). Scavenger with no neighbors keeps its own
+   index.
+   Returns int array (n,).
+   """
+   n = len(adj)
+   labels = np.arange(n)
+
+   for _ in range(n):
+      neighbor_min = np.where(adj, labels[None, :], n).min(axis=1)
+      new_labels = np.minimum(labels, neighbor_min)
+
+      if np.array_equal(new_labels, labels):
+         return labels
+      labels = new_labels
+
+   return labels
+
+def share_food_local(food, genomes, params):
+   """
+   For green-beard population, sharing is only done locally. Each bearder give gb_shr
+   portion of food to a pool, this pool is split equally among bearders within the
+   same cluster neighborhood. Where a cluster is connected through chains of bearders.
+   A bearder with no neighbors keeps all of their food.
+   Returns new food array, same shape as food. 
+   """
+   bearders = genomes[:, BEARD] > 0.5
+   both = bearders[:, None] & bearders[None, :]
+   n_food = len(food)
+
+   pos = genomes[:, [X, Y]]
+   vecs = pos[None, :, :] - pos[:, None, :]
+   dis = np.linalg.norm(vecs, axis=2)
+   near = (dis < params["radius"]) & (dis > 0)
+
+   gb_neighbor = both & near
+   n_neighbor = gb_neighbor.sum(axis=1)
+   gb_nbhood = label_cluster(gb_neighbor)
+
+   given = np.where(n_neighbor >= 1, params["gb_shr"] * food, 0)
+   pool_total = np.bincount(gb_nbhood, weights=given, minlength=n_food)
+   pool_size = np.bincount(gb_nbhood, weights=bearders.astype(float), minlength=n_food)
+   total_gb_clust = pool_total[gb_nbhood]
+   size_gb_clust = pool_size[gb_nbhood]
+
+   share = total_gb_clust / np.maximum(size_gb_clust, 1)
+   share = np.where(bearders, share, 0)
+   new_food = food - given + share
    
-def share_food(food, genomes, params):
+   return new_food
+
+
+
+def share_food_global(food, genomes, params):
    """
    Only when green-beard population (bearders) is present, this function is used to 
    distributedcfood amongst them. Portion of each bearder's food is taken equal to
