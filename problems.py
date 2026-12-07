@@ -126,7 +126,7 @@ def move_scavengers(genomes, params):
    pos = new[:, [X, Y]]
 
    for _ in range(params["n_moves"]):
-      dirs, has_nb = get_directions(pos, new[:,EFFORT], new[:BEARD], params)
+      dirs, has_nb = get_directions(pos, new[:, EFFORT], new[:, BEARD], params)
       lonely = ~has_nb
       lone_ang = np.random.uniform(0, 2*np.pi, size=lonely.sum())
       dirs[lonely] = np.column_stack((np.cos(lone_ang), np.sin(lone_ang)))
@@ -358,9 +358,9 @@ def run_env(params, seed, steps, record=True):
             efforts = genomes[:, EFFORT]
             prey[r, c] = step_prey(prey[r, c], efforts, params)
 
-            if params['alloc'] == "tiered":
+            if params["alloc"] == "tiered":
                food = scav_effort_to_food_tiered(prey[r, c], efforts, params)
-            elif params['alloc'] == "proportional":
+            elif params["alloc"] == "proportional":
                food = scav_effort_to_food_prop(prey[r, c], efforts, params)
             else:
                raise ValueError(f"Unknown allocation: {params['alloc']}")
@@ -379,10 +379,10 @@ def run_env(params, seed, steps, record=True):
       all_gen = np.concatenate([g for row in cells for g in row])
       mean_prey = prey[alive].mean() if alive.any() else 0.0
 
-      cell_h = {}
+      cell_h = {(r, c): new_stat_history()
+                for r in range(params["grid_h"]) for c in range(params["grid_w"])}
       for r in range(params["grid_h"]):
          for c in range(params["grid_w"]):
-            cell_h[r, c] = new_stat_history()
             cell_prey_val = prey[r, c] if alive[r, c] else np.nan
             record_stats(cell_h[r, c], cells[r][c], cell_prey_val)
 
@@ -396,64 +396,94 @@ def run_env(params, seed, steps, record=True):
 
    return cell_h, global_h, gene_h
 
-def run_group_selection(params, seed, record=True):
+def run_group_env(params, seed, record=True):
    """
-   From parent population, generates mutated offspring populations equal to
-   n_groups that run side-by-side. Prey from the final step of the parent 
-   population is passed down as the start prey population for each of the 
-   n_groups groups. Whichever group has the highest average food per scavenger 
-   is the surviving group and becomes the next parent population.
-   Returns prey_h, score_h, mean_h, gene_h for the surviving population.
+   Runs environment as group selection on the grid. Each column is its own 
+   competition, cells in column are competing groups. Each generation every
+   cell is evaluated using evaluate_group, winner cell's genomes and prey are
+   copied across column's cells and genomes of each copy are mutated.
+   Returns cell_h, global_h, col_h (per column winner row and score), and gene_h.
    """
    np.random.seed(seed)
-   base = create_population(params)
-   prey = params["prey_strt"]
-   prey_h, score_h, mean_h, gene_h = [], [], [], []
+
+   prey, cells = create_world(params)
+
+   global_h = new_stat_history()
+   gene_h = []
+
    if record:
-      gene_h.append(base)
+      gene_h.append(np.concatenate([g for row in cells for g in row]))
 
    for gen in range(params["gens"]):
-      child_groups = [mutate_group(base,params) for _ in range (params["n_groups"])]
-      results = [evaluate_group(c, params, prey) for c in child_groups]
-      scores = [r[0] for r in results]
-      best_idx = np.argmax(scores)
-      base = child_groups[best_idx]
-      prey = results[best_idx][1]
+      scores = np.zeros((params["grid_h"], params["grid_w"]))
 
-      mean_h.append(np.mean(base[:,0]))
-      score_h.append(scores[best_idx])
-      prey_h.append(prey)
+      for r in range(params["grid_h"]):
+         for c in range(params["grid_w"]):
+            scores[r, c], prey[r, c], cells[r][c] = evaluate_group(cells[r][c], prey[r, c], params)
+
+      all_gen = np.concatenate([g for row in cells for g in row])
+      mean_prey = prey.mean()
+
+      record_stats(global_h, all_gen, mean_prey)
       if record:
-         gene_h.append(base)
+         gene_h.append(all_gen)
 
-      if prey == 0:
+      cell_h = {(r, c): new_stat_history()
+                for r in range(params["grid_h"]) for c in range(params["grid_w"])}
+      for r in range(params["grid_h"]):
+         for c in range(params["grid_w"]):
+            cell_prey_val = prey[r, c]
+            record_stats(cell_h[r, c], cells[r][c], cell_prey_val)
+
+      col_h = {c: {"parent": [], "score": []} for c in range(params["grid_w"])}
+      for c in range(params["grid_w"]):
+         par = int(np.argmax(scores[:, c]))
+         par_genomes, par_prey = cells[par][c], prey[par, c]
+         col_h[c]["parent"].append(par); col_h[c]["score"].append(scores[par, c])
+         for r in range(params["grid_h"]):
+            cells[r][c] = mutate_group(par_genomes, params)
+            prey[r, c] = par_prey
+
+      if not prey.any():
          break
 
-   return prey_h, score_h, mean_h, gene_h
+   return cell_h, global_h, col_h, gene_h
 
-def evaluate_group(genomes, params, prey_strt):
+
+def evaluate_group(genomes, prey_strt, params):
    """
-   Runs one fixed-size group for eval_steps steps. No births or deaths.
-   Returns (score, prey_end).
+   Runs one fixed-size group for eval_steps steps, with movement, step prey,
+   food allocation, sharing (if gb_switch). No births or deaths occur for group
+   selection environment. Score is mean food per scavenger over the steps.
+   Returns score, prey_end, and genomes_end, winner keeps its moved positions.
    """
-   efforts = genomes[:,0]
    prey = prey_strt
    total = 0.0
 
    for t in range(params["eval_steps"]):
+      genomes = move_scavengers(genomes, params)
+      efforts = genomes[:, EFFORT]
       prey = step_prey(prey, efforts, params)
-
-      if params['alloc'] == "tiered":
+      
+      if params["alloc"] == "tiered":
          food = scav_effort_to_food_tiered(prey, efforts, params)
-      elif params['alloc'] == "proportional":
+      elif params["alloc"] == "proportional":
          food = scav_effort_to_food_prop(prey, efforts, params)
       else:
          raise ValueError(f"Unknown allocation: {params['alloc']}")
-      mean_food = food.mean()
-      total += mean_food
+
+      if params["gb_switch"]:
+         if params["gb_scope"] == "global":
+            food = share_food_global(food, genomes, params)
+         elif params["gb_scope"] == "local":
+            food = share_food_local(food, genomes, params)
+         else:
+            raise ValueError(f"Unknown green beard scope: {params['gb_scope']}")
+         
+      total += food.mean()
 
    score = total / params["eval_steps"]
-   return score, prey
+   return score, prey, genomes
 
 def summarize_run(prey_h, pop_h, mean_h, params):
    """
