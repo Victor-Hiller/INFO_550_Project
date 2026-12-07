@@ -647,10 +647,3 @@ def animate_grid(gene_h, cell_h, params):
       ax.set_title(f"Step {frame}")
 
    return FuncAnimation(fig, update, frames=len(gene_h), interval=400, repeat=False)
-
-
-p = {**TOTAL_PARAMS}
-p["gb_switch"] = False
-cell_h, global_h, gene_h = run_env(p, 0, 40, record=True)
-anim = animate_grid(gene_h, cell_h, p)
-plt.show()
