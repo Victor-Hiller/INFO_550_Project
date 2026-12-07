@@ -460,7 +460,6 @@ def run_group_env(params, seed, record=True):
 
    return cell_h, global_h, col_h, gene_h
 
-
 def evaluate_group(genomes, prey_strt, params):
    """
    Runs one fixed-size group for eval_steps steps, with movement, step prey,
@@ -496,22 +495,40 @@ def evaluate_group(genomes, prey_strt, params):
    score = total / params["eval_steps"]
    return score, prey, genomes
 
-def summarize_run(prey_h, pop_h, mean_h, params):
+def last_valid(vals):
+   """Returns last non-nan value in list, nan if none."""
+   arr = np.array(vals, dtype=float)
+   valid = ~np.isnan(arr)
+   idx = np.where(valid)[0]
+   if len(idx) == 0:
+      return np.nan
+   return float(arr[idx[-1]])
+
+def summarize_run(global_h, cell_h, gene_h, params):
    """
    Produces summary statistics for an individual selection run. Tells when 
-   the prey population collapses (when prey is 10% of carry capacitiy) and
+   the prey population collapses (when prey is 10% of carry capacity) and
    when scavenger population freezes (step after last diff index i +1).
-   Returns dictionary of extinct, ext_step, final_mean, final_prey, final_pop,
-   final_def, first_collapse, first_zero, peak_pop, frozen, freez_step.
+   Returns dictionary of:
+   extinct, ext_step, start_mean, final_mean, mean_diff, final_prey, final_pop,
+   final_beard, final_beard_effort, final_nonbeard_effort, cells_alive,
+   cells_extinct, first_collapse, first_zero, peak_pop, frozen, freeze_step.
    """
-   n = len(pop_h)
+   pop_h, prey_h = global_h["pop"], global_h["prey"]
+   n = len(pop_h) 
    extinct = pop_h[-1] == 0
    ext_step = n - 1 if extinct else None
+   strt_mean = float(np.mean(gene_h[0][:, EFFORT]))
 
-   valid = ~np.isnan(np.array(mean_h))
-   final_mean = float(mean_h[np.where(valid)[0][-1]])
-   final_pop = int(pop_h[-1])
    final_prey = float(prey_h[-1])
+   final_pop = int(pop_h[-1])
+   final_mean = last_valid(global_h["mean_eff"])
+   final_beard = last_valid(global_h["beard"])
+   final_beard_eff = last_valid(global_h["beard_eff"])
+   final_nonbeard_eff = last_valid(global_h["nonbeard_eff"])
+
+   cells_alive = int(sum(cell_h[r, c]["pop"][-1] > 0 for r, c in cell_h))
+   cells_extinct = len(cell_h) - cells_alive
 
    prey_zero = np.where(np.array(prey_h) == 0)[0]
    threshold = 0.1 * params["carry_cap"]
@@ -524,33 +541,51 @@ def summarize_run(prey_h, pop_h, mean_h, params):
    changes = np.where(np.diff(pop_h) != 0)[0]
    freeze_step = (int(changes[-1]) + 1 if len(changes) > 0 else 0) if frozen else None
    
-   return {"extinct": extinct, "ext_step": ext_step, "final_mean": final_mean,
-           "final_prey": final_prey, "final_pop": final_pop, 
-           "final_def": (final_pop * (1 - final_mean)), "first_collapse": first_collapse,
+   return {"extinct": extinct, "ext_step": ext_step, "start_mean": strt_mean,
+           "final_mean": final_mean, "mean_diff": (final_mean - strt_mean), 
+           "final_prey": final_prey, "final_pop": final_pop, "final_beard": final_beard,
+           "final_beard_effort": final_beard_eff, "final_nonbeard_effort": final_nonbeard_eff,
+           "cells_alive": cells_alive, "cells_extinct": cells_extinct, "first_collapse": first_collapse,
            "first_zero": first_zero, "peak_pop": max(pop_h), "frozen": frozen,
            "freeze_step": freeze_step}
 
-def summarize_group_run(prey_h, score_h, mean_h, gene_h, params):
+def summarize_group_run(global_h, cell_h, col_h, gene_h, params):
    """
-   Produces summary statistics for an group selection run.
-   Returns dictionary of strt_mean, final_mean, mean_diff, final_score,
-   final_prey, n_gens, first_collapse, stopped_early.
+   Produces summary statistics for an group selection run. Tells when 
+   the prey population collapses (when prey is 10% of carry capacity).
+   Returns dictionary of: 
+   n_gens, start_mean, final_mean, mean_diff, start_score, final_score,
+   score_diff, final_pop, final_prey, final_beard, final_beard_effort,
+   final_nonbeard_effort, cells_alive, cells_extinct, first_collapse, stopped_early.
    """
-   strt_mean = float(np.mean(gene_h[0][:,0]))
-   final_mean = float(mean_h[-1])
-   final_score = float(score_h[-1])
-   mean_diff = final_mean - strt_mean
+   score_h = np.mean([col_h[c]["score"] for c in col_h], axis=0)
+   pop_h, prey_h = global_h["pop"], global_h["prey"]
    final_prey = float(prey_h[-1])
    n_gens = int(len(prey_h))
+   final_pop = int(pop_h[-1])
+
+   strt_mean = float(np.mean(gene_h[0][:, EFFORT]))
+   final_mean = last_valid(global_h["mean_eff"])
+   strt_score = float(score_h[0])
+   final_score = float(score_h[-1])
+   final_beard = last_valid(global_h["beard"])
+   final_beard_eff = last_valid(global_h["beard_eff"])
+   final_nonbeard_eff = last_valid(global_h["nonbeard_eff"])
+
+   cells_alive = int(sum(cell_h[r, c]["pop"][-1] > 0 for r, c in cell_h))
+   cells_extinct = len(cell_h) - cells_alive
 
    threshold = 0.1 * params["carry_cap"]
    collapse_arr = np.where(np.array(prey_h) < threshold)[0]
    first_collapse = int(collapse_arr[0]) if len(collapse_arr) > 0 else None
    stopped_early = n_gens < params["gens"]
 
-   return {"strt_mean": strt_mean, "final_mean": final_mean, "mean_diff": mean_diff,
-           "final_score": final_score, "final_prey": final_prey, "n_gens": n_gens,
-           "first_collapse": first_collapse, "stopped_early": stopped_early}
+   return {"n_gens": n_gens, "start_mean": strt_mean, "final_mean": final_mean,
+           "mean_diff": final_mean - strt_mean, "start_score": strt_score, "final_score": final_score,
+           "score_diff": final_score - strt_score, "final_pop": final_pop, "final_prey": final_prey,
+           "final_beard": final_beard, "final_beard_effort": final_beard_eff,
+           "final_nonbeard_effort": final_nonbeard_eff, "cells_alive": cells_alive,
+           "cells_extinct": cells_extinct, "first_collapse": first_collapse, "stopped_early": stopped_early}
 
 def plot_populations(prey_h, pop_h):
    """
