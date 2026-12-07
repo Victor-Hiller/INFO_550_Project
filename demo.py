@@ -1,36 +1,25 @@
 '''
-This file will contain the code needed to run a demonstration of your project. 
-
-For the progress report, it should contain code that shows a brief demonstration of random agents attempting to solve each problem. 
-
-For the final report, it should contain code that shows a brief demonstration of each algorithm attempting to solve each problem. 
-
-In both cases, to make sure we can grade these all in time, please ensure that each demonstration is just long enough to show some
-meaningful behavior. If your problem is chess playing, for example, you might show 5 moves from each player, where one player uses one 
-algorithm and one player uses another. If your problem is snake, you might show game long enough for the player to eat two apples or die
-(whichever comes first).
-
+Runs a demo environment run of the genetic algorithm, producing run visuals
+and statistics. Main function loop of scenarios that modifies the parameters
+of the genetic algorithm.
 Scenarios:
-1) No green-beard population
-2) Green-beard population but no survival
-3) Green-beard population with survival
+1) No green-beard population, individual selection.
+2) High functional green-beard population with individual selection.
+3) High functional green-beard population with group selection.
 '''
 import problems as prb
-import algorithms as alg
-import numpy as np
 import matplotlib.pyplot as plt
-
-# Column positions in each cell's genome array
-EFFORT, BEARD, X, Y = 0, 1, 2, 3
-
-SCENARIOS = [
-    {"label": "Scene 1", "overrides": {"gb_switch": False}, "seed": 0},
-    {"label": "Scene 2", "overrides": {"gb_strt": 0.5, "gb_shr": 0.75}, "seed": 5},
-    {"label": "Scene 3", "overrides": {"gb_strt": 0.8, "gb_shr": 1.0}, "seed": 16}
-]
 
 # Steps taken within a run, global
 STEPS = 40
+
+SCENARIOS = [
+    {"label": "Scene 1", "overrides": {"gb_switch": False}, "seed": 0, "selection": "individual"},
+    {"label": "Scene 2", "overrides": {"gb_switch": True, "gb_strt": 0.8, "gb_shr": 1.0},
+     "seed": 16, "selection": "individual"},
+    {"label": "Scene 3", "overrides": {"gb_switch": True, "gb_strt": 0.8, "gb_shr": 1.0, "gens": STEPS},
+     "seed": 16, "selection": "group"}
+]
 
 def run_individual_scenario(scenario):
     """
@@ -51,30 +40,36 @@ def run_group_scenario(scenario):
     params.update(scenario["overrides"])
     cell_h, global_h, col_h, gene_h = prb.run_group_env(params, scenario["seed"], record=True)
     return params, cell_h, global_h, col_h, gene_h
+
+def show_run(params, cell_h, global_h, gene_h):
+    """
+    Produces grid animation, effort histogram animation, and population plot.
+    """
+    anim_grid = prb.animate_grid(gene_h, cell_h, params)
+    plt.show()
+
+    anim_eff = prb.animate_efforts(gene_h, params, global_h["prey"])
+    plt.show()
+
+    prb.plot_populations(global_h["prey"], global_h["pop"])
               
 def main():
     """ 
-    Runs entire demo where it shows three scenarios of genetic algorithm populations.
-        1) No green-beards, population goes extinct early on.
-        2) Partial green-beard, where some of population are green-beards with some 
-           sharing, survives a little longer but goes extinct.
-        3) Green-beard, where most of the population are green-beards with high 
-           sharing, population never extincts but plateaus. 
-    Generates a histogram animation showing the effort levels for gathering and 
-    population count. Then lastly, a plot of the population of prey and scavengers
-    over the entire run per step.
+    Runs entire demo where different scenarios can change how the genetic
+    algorithm functions. Produces animations and figures along with statistic
+    summaries for the scenario run.
     """ 
-    print("Runs three separate scenarios for genetic algorithm environment."
-          "\n Scenario 1) No green-beard population."
-          "\n Scenario 2) Partial green-beard population."
-          "\n Scenario 3) Green-beard population, survival.")
-
-    for  scenario in SCENARIOS:
+    for scenario in SCENARIOS:
         print(scenario["label"])
-        params, prey_h, pop_h, extra = run_scenario(scenario)
-        anim = prb.animate_efforts(extra["genomes"], params, prey_h)
-        plt.show()
-        prb.plot_populations(prey_h, pop_h)
+
+        if scenario["selection"] == "individual":
+            params, cell_h, global_h, gene_h = run_individual_scenario(scenario)
+        elif scenario["selection"] == "group":
+            params, cell_h, global_h, _, gene_h = run_group_scenario(scenario)
+        else:
+            raise ValueError(f"Unknown selection method: {scenario['selection']}")
+        
+        show_run(params, cell_h, global_h, gene_h)
 
 if __name__ == "__main__":
     main()
