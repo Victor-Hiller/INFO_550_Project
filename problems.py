@@ -40,7 +40,7 @@ ENV_PARAMS = {
 GRID_PARAMS = {
    "grid_w": 3,            # grid width boxes
    "grid_h": 3,            # grid height boxes
-   "cell_size": 10.0,      # same units as move_size and radius
+   "cell_size": 20.0,      # same units as move_size and radius
    "move_size": 0.5,       # size a single movement is for a scavenger
    "n_moves": 3,           # number of moves that can be taken in a step
    "neutral_eff": 0.5,     # fixed cutoff between attract and repel
@@ -288,6 +288,17 @@ def share_food_global(food, genomes, params):
 
    return new_food
 
+def world_positions(cells, params):
+   """Pooled genomes with positions shifted to grid coordinates."""
+   shifted = []
+   for r in range(params["grid_h"]):
+      for c in range(params["grid_w"]):
+         copy = cells[r][c].copy()
+         copy[:, X] = (c * params["cell_size"]) + copy[:, X]
+         copy[:, Y] = (r * params["cell_size"]) + copy[:, Y]
+         shifted.append(copy)
+   return np.concatenate(shifted)
+
 def genome_stats(genome_array):
    """
    Summary statistics for a genome array, either a single cell or pooled grid.
@@ -341,10 +352,12 @@ def run_env(params, seed, steps, record=True):
 
    prey, cells = create_world(params)
    global_h = new_stat_history()
+   cell_h = {(r, c): new_stat_history()
+            for r in range(params["grid_h"]) for c in range(params["grid_w"])}
    gene_h = []
 
    if record:
-      gene_h.append(np.concatenate([g for row in cells for g in row]))
+      gene_h.append(world_positions(cells, params))
 
    for t in range(steps):
       cells = move_world(cells, params)
@@ -379,8 +392,6 @@ def run_env(params, seed, steps, record=True):
       all_gen = np.concatenate([g for row in cells for g in row])
       mean_prey = prey[alive].mean() if alive.any() else 0.0
 
-      cell_h = {(r, c): new_stat_history()
-                for r in range(params["grid_h"]) for c in range(params["grid_w"])}
       for r in range(params["grid_h"]):
          for c in range(params["grid_w"]):
             cell_prey_val = prey[r, c] if alive[r, c] else np.nan
@@ -389,7 +400,7 @@ def run_env(params, seed, steps, record=True):
       record_stats(global_h, all_gen, mean_prey)
 
       if record:
-         gene_h.append(all_gen)
+         gene_h.append(world_positions(cells, params))
 
       if len(all_gen) == 0:
          break
@@ -409,6 +420,9 @@ def run_group_env(params, seed, record=True):
    prey, cells = create_world(params)
 
    global_h = new_stat_history()
+   cell_h = {(r, c): new_stat_history()
+             for r in range(params["grid_h"]) for c in range(params["grid_w"])}
+   col_h = {c: {"parent": [], "score": []} for c in range(params["grid_w"])}
    gene_h = []
 
    if record:
@@ -428,14 +442,11 @@ def run_group_env(params, seed, record=True):
       if record:
          gene_h.append(all_gen)
 
-      cell_h = {(r, c): new_stat_history()
-                for r in range(params["grid_h"]) for c in range(params["grid_w"])}
       for r in range(params["grid_h"]):
          for c in range(params["grid_w"]):
             cell_prey_val = prey[r, c]
             record_stats(cell_h[r, c], cells[r][c], cell_prey_val)
 
-      col_h = {c: {"parent": [], "score": []} for c in range(params["grid_w"])}
       for c in range(params["grid_w"]):
          par = int(np.argmax(scores[:, c]))
          par_genomes, par_prey = cells[par][c], prey[par, c]
@@ -606,3 +617,40 @@ def animate_efforts(genomes, params, prey_h):
 
    animation = FuncAnimation(fig, update, frames=len(genomes), interval=400, repeat=False)
    return animation 
+
+def animate_grid(gene_h, cell_h, params):
+   fig, ax = plt.subplots()
+   size = params["cell_size"]
+
+   def update(frame):
+      ax.clear()
+      ax.set_xlim(0, params["grid_w"] * size)
+      ax.set_ylim(0, params["grid_h"] * size)
+      ax.set_aspect("equal")
+      ax.invert_yaxis()
+
+      for r in range(params["grid_h"]):
+         for c in range(params["grid_w"]):
+            ax.add_patch(plt.Rectangle((c * size, r * size), size, size, fill=False, edgecolor='k', lw=2))
+            dead = frame > 0 and cell_h[(r, c)]["pop"][frame - 1] == 0
+            if dead:
+               x0, y0 = c * size, r * size
+               x1, y1 = x0 + size, y0 + size
+               ax.plot([x0, x1], [y0, y1], color="red", lw=4)
+               ax.plot([x0, x1], [y1, y0], color="red", lw=4)
+
+      gene_f = gene_h[frame]
+      bearders = gene_f[:, BEARD] > 0.5
+      edge = np.where(bearders, "green", "none")
+      ax.scatter(gene_f[:, X], gene_f[:, Y], c=gene_f[:, EFFORT], cmap="coolwarm", vmin=0, vmax=1,
+                 marker="s", s=10, edgecolors=edge, linewidths=1.5)
+      ax.set_title(f"Step {frame}")
+
+   return FuncAnimation(fig, update, frames=len(gene_h), interval=400, repeat=False)
+
+
+p = {**TOTAL_PARAMS}
+p["gb_switch"] = False
+cell_h, global_h, gene_h = run_env(p, 0, 40, record=True)
+anim = animate_grid(gene_h, cell_h, p)
+plt.show()
