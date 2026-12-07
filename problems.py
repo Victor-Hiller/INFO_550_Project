@@ -14,6 +14,9 @@ from algorithms import GA_PARAMS, SELECTION_PARAMS, create_population, mutate_gr
 # Column positions in each cell's genome array
 EFFORT, BEARD, X, Y = 0, 1, 2, 3
 
+# Key for statistics recorded during run
+STAT_KEYS = ["pop", "mean_eff", "beard", "beard_eff", "nonbeard_eff", "prey"]
+
 # Environmental parameters:
 ENV_PARAMS = {
     #Prey and predation:
@@ -304,6 +307,17 @@ def genome_stats(genome_array):
    
    return pop, mean_eff, beard_frac, beard_eff, nonbeard_eff
 
+def new_stat_history():
+   """Returns dict with fresh empty list for each stat in STAT_KEYS."""
+   return {key: [] for key in STAT_KEYS}
+
+def record_stats(hist, genome_array, prey_val):
+   """Appends a step's stats for genome_array and prey_val onto hist."""
+   pop, mean_eff, beard_frac, beard_eff, nonbeard_eff = genome_stats(genome_array)
+   vals = (pop, mean_eff, beard_frac, beard_eff, nonbeard_eff, prey_val)
+   for key, val in zip(STAT_KEYS, vals):
+      hist[key].append(val)
+
 def run_env(params, seed, steps, record=True):
    """
    Runs the environment with a random seed and selected amount of steps, note params
@@ -311,29 +325,23 @@ def run_env(params, seed, steps, record=True):
    Start of function generates the scavenger population with either fixed or randomized
    effort (toggled with rand_eff). Option for how food is awarded to the scavengers,
    either tiered or proportional food allocation. If record=True, the genomes each step
-   for the population will be recorded and returned at the end.
+   for the population will be recorded and returned at the end. When green beards are 
+   active food sharing among them can either be global (sharing across cell despite
+   distance) or local (food sharing only within neighborhood cluster of green beards).
    After runs through steps in the following order:
       - Prey population calculation
       - Food pool distribution (sharing only if gb_switch=True)
       - Next generation of scavengers
       - Population statistics
    
-   After each step statistics for that step are added to lists, three lists and a 
-   dictionary are returned as the result. The following statistics are returned:
-      - prey_h: Population of prey
-      - pop_h: Population of scavengers
-      - mean_h: Mean effort of population
-      * Dictionary statistics
-      - beard_h: Fraction of population that are green-beards
-      - beff_h: Mean effort of bearders
-      - neff_h: Mean effort of non-bearders
-      - gene_h: History of population's genome throughout run
+   After each step statistics in STAT_KEYS are produced for each cell and global.
+   Returns two stat dicts (cell_h and global_h) and a stat list (gene_h).
    """
    np.random.seed(seed)
 
    prey, cells = create_world(params)
-
-   prey_h, pop_h, mean_h, beard_h, beff_h, neff_h, gene_h = [], [], [], [], [], [], []
+   global_h = new_stat_history()
+   gene_h = []
 
    if record:
       gene_h.append(np.concatenate([g for row in cells for g in row]))
@@ -369,27 +377,24 @@ def run_env(params, seed, steps, record=True):
 
       alive = np.array([[len(g) > 0 for g in row] for row in cells])
       all_gen = np.concatenate([g for row in cells for g in row])
-
       mean_prey = prey[alive].mean() if alive.any() else 0.0
 
-      grid_shape = (params["grid_g"], params["grid_w"])
-      cell_pop = np.zeros(grid_shape)
-      cell_mean = np.full(grid_shape, np.nan)
-      cell_beard = np.full(grid_shape, np.nan)
-      cell_beard_eff = np.full(grid_shape, np.nan)
-      cell_nonbeard_eff = np.full(grid_shape, np.nan)
-
+      cell_h = {}
       for r in range(params["grid_h"]):
          for c in range(params["grid_w"]):
-            pop, mean_eff, beard_frac, beard_eff, nonbeard_eff = genome_stats(cells[r][c])
-            
-            cell_pop[r, c] = pop
-            cell_mean[r, c] = mean_eff
-            cell_beard[r, c] = beard_frac
-            cell_beard_eff[r, c] = beard_eff
-            cell_nonbeard_eff[r, c] = nonbeard_eff
+            cell_h[r, c] = new_stat_history()
+            cell_prey_val = prey[r, c] if alive[r, c] else np.nan
+            record_stats(cell_h[r, c], cells[r][c], cell_prey_val)
 
-   return prey_h, pop_h, mean_h, {"beard": beard_h, "beff": beff_h, "neff": neff_h, "genomes": gene_h}
+      record_stats(global_h, all_gen, mean_prey)
+
+      if record:
+         gene_h.append(all_gen)
+
+      if len(all_gen) == 0:
+         break
+
+   return cell_h, global_h, gene_h
 
 def run_group_selection(params, seed, record=True):
    """
