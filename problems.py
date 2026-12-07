@@ -41,6 +41,7 @@ GRID_PARAMS = {
    "move_size": 0.5,       # size a single movement is for a scavenger
    "n_moves": 3,           # number of moves that can be taken in a step
    "neutral_eff": 0.5,     # fixed cutoff between attract and repel
+   "gb_attract": 0.5,      # weight for green beards to be attracted to other green beards
    "migrate_prob": 0.0,    # chance of scavenger moving to new cell
    "spawn_sd": 1,          # standard deviation of how far offspring spawns from parent
 }
@@ -76,9 +77,13 @@ def create_world(params):
 
    return prey, cells
 
-def get_directions(pos, efforts, params):
+def get_directions(pos, efforts, beards, params):
    """
    For every scavenger in one cell, work out which way it wants to move.
+   Direction is determined by effort-based weighting where neighbors with low
+   effort attracts and high effort repels. For green beards, bearder-bearder 
+   pairs within radius get a fixed attraction gb_attract in addtion to the
+   effort-based weighting for direction.
    Returns: dir_array and has_nb.
    """
    vecs = pos[None, :, :] - pos[:, None, :]
@@ -89,6 +94,12 @@ def get_directions(pos, efforts, params):
    neighbors = (dis < params["radius"]) & (dis > 0)
    eff_weights = params["neutral_eff"] - efforts
    pair_weights = eff_weights[None, :] * neighbors
+
+   if params["gb_switch"]:
+      bearders = beards > 0.5
+      both = bearders[:, None] & bearders[None, :]
+      gb_neighbors = both & neighbors
+      pair_weights = np.where(gb_neighbors, params["gb_attract"], pair_weights)
 
    weighted_vecs = unit_vecs * pair_weights[:, :, None]
    total = np.sum(weighted_vecs, axis=1)
@@ -112,7 +123,7 @@ def move_scavengers(genomes, params):
    pos = new[:, [X, Y]]
 
    for _ in range(params["n_moves"]):
-      dirs, has_nb = get_directions(pos, new[:,EFFORT], params)
+      dirs, has_nb = get_directions(pos, new[:,EFFORT], new[:BEARD], params)
       lonely = ~has_nb
       lone_ang = np.random.uniform(0, 2*np.pi, size=lonely.sum())
       dirs[lonely] = np.column_stack((np.cos(lone_ang), np.sin(lone_ang)))
@@ -254,8 +265,6 @@ def share_food_local(food, genomes, params):
    
    return new_food
 
-
-
 def share_food_global(food, genomes, params):
    """
    Only when green-beard population (bearders) is present, this function is used to 
@@ -273,7 +282,27 @@ def share_food_global(food, genomes, params):
    given = params["gb_shr"] * new_food[bearders]
    shr_pool = np.sum(given)
    new_food[bearders] = new_food[bearders] - given + shr_pool / n_bearders
+
    return new_food
+
+def genome_stats(genome_array):
+   """
+   Summary statistics for a genome array, either a single cell or pooled grid.
+   Returns (pop, mean_eff, beard_frac, beard_eff, nonbeard_eff).
+   Empty arrary give pop 0 and nan for rest, groups with no members gives nan.
+   """
+   pop = len(genome_array)
+   if pop == 0:
+      return 0, np.nan, np.nan, np.nan, np.nan
+
+   bearders = genome_array[:, BEARD] > 0.5
+
+   mean_eff = np.mean(genome_array[:, EFFORT])
+   beard_frac = float(bearders.sum() / pop)
+   beard_eff = np.mean(genome_array[bearders, EFFORT]) if bearders.any() else np.nan
+   nonbeard_eff = np.mean(genome_array[~bearders, EFFORT]) if (~bearders).any() else np.nan
+   
+   return pop, mean_eff, beard_frac, beard_eff, nonbeard_eff
 
 def run_env(params, seed, steps, record=True):
    """
@@ -302,44 +331,63 @@ def run_env(params, seed, steps, record=True):
    """
    np.random.seed(seed)
 
-   genomes = create_population(params)
+   prey, cells = create_world(params)
 
-   prey = params["prey_strt"]
    prey_h, pop_h, mean_h, beard_h, beff_h, neff_h, gene_h = [], [], [], [], [], [], []
 
    if record:
-      gene_h.append(genomes)
+      gene_h.append(np.concatenate([g for row in cells for g in row]))
 
    for t in range(steps):
-      efforts = genomes[:,0]
-      prey = step_prey(prey, efforts, params)
+      cells = move_world(cells, params)
 
-      if params['alloc'] == "tiered":
-         food = scav_effort_to_food_tiered(prey, efforts, params)
-      elif params['alloc'] == "proportional":
-         food = scav_effort_to_food_prop(prey, efforts, params)
-      else:
-         raise ValueError(f"Unknown allocation: {params['alloc']}")
+      for r in range(params["grid_h"]):
+         for c in range(params["grid_w"]):
+            genomes = cells[r][c]
+            if len(genomes) == 0:
+               continue
 
-      if params["gb_switch"]:
-         food = share_food(food, genomes, params)
+            efforts = genomes[:, EFFORT]
+            prey[r, c] = step_prey(prey[r, c], efforts, params)
 
-      genomes = next_gen(genomes, food, params)
+            if params['alloc'] == "tiered":
+               food = scav_effort_to_food_tiered(prey[r, c], efforts, params)
+            elif params['alloc'] == "proportional":
+               food = scav_effort_to_food_prop(prey[r, c], efforts, params)
+            else:
+               raise ValueError(f"Unknown allocation: {params['alloc']}")
 
-      if record:
-         gene_h.append(genomes)
+            if params["gb_switch"]:
+               if params["gb_scope"] == "global":
+                  food = share_food_global(food, genomes, params)
+               elif params["gb_scope"] == "local":
+                  food = share_food_local(food, genomes, params)
+               else:
+                  raise ValueError(f"Unknown green beard scope: {params['gb_scope']}")
 
-      prey_h.append(prey)
-      pop_h.append(len(genomes))
-      mean_h.append(np.mean(genomes[:,0]) if len(genomes) > 0 else np.nan)
+            cells[r][c] = next_gen(genomes, food, params)
 
-      bearders = genomes[:,1] > 0.5
-      beard_h.append(np.mean(bearders) if len(genomes) > 0 else np.nan)
-      beff_h.append(np.mean(genomes[bearders, 0]) if bearders.any() else np.nan)
-      neff_h.append(np.mean(genomes[~bearders, 0]) if (~bearders).any() else np.nan)
+      alive = np.array([[len(g) > 0 for g in row] for row in cells])
+      all_gen = np.concatenate([g for row in cells for g in row])
 
-      if len(genomes) == 0:
-         break
+      mean_prey = prey[alive].mean() if alive.any() else 0.0
+
+      grid_shape = (params["grid_g"], params["grid_w"])
+      cell_pop = np.zeros(grid_shape)
+      cell_mean = np.full(grid_shape, np.nan)
+      cell_beard = np.full(grid_shape, np.nan)
+      cell_beard_eff = np.full(grid_shape, np.nan)
+      cell_nonbeard_eff = np.full(grid_shape, np.nan)
+
+      for r in range(params["grid_h"]):
+         for c in range(params["grid_w"]):
+            pop, mean_eff, beard_frac, beard_eff, nonbeard_eff = genome_stats(cells[r][c])
+            
+            cell_pop[r, c] = pop
+            cell_mean[r, c] = mean_eff
+            cell_beard[r, c] = beard_frac
+            cell_beard_eff[r, c] = beard_eff
+            cell_nonbeard_eff[r, c] = nonbeard_eff
 
    return prey_h, pop_h, mean_h, {"beard": beard_h, "beff": beff_h, "neff": neff_h, "genomes": gene_h}
 
