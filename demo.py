@@ -19,7 +19,6 @@ import problems as prb
 import algorithms as alg
 import numpy as np
 import matplotlib.pyplot as plt
-from matplotlib.animation import FuncAnimation
 
 # Column positions in each cell's genome array
 EFFORT, BEARD, X, Y = 0, 1, 2, 3
@@ -33,61 +32,28 @@ SCENARIOS = [
 # Steps taken within a run, global
 STEPS = 40
 
-def run_scenario(scenario):
+def run_individual_scenario(scenario):
     """
-    Runs one of the scenarios through run_env() to produce a scavenger run. Expects
-    a scenario to have entries "overrides" and "seed" to run properly.
-    Returns results from the run and parameters used.
+    Runs one individual-selection scenario with run_env(). 
+    Returns params used and run histories.
     """
     params = {**prb.TOTAL_PARAMS}
     params.update(scenario["overrides"])
-    prey_h, pop_h, _, extra = prb.run_env(params, scenario["seed"], STEPS, record=True)
-    
-    return params, prey_h, pop_h, extra
+    cell_h, global_h, gene_h = prb.run_env(params, scenario["seed"], STEPS, record=True)
+    return params, cell_h, global_h, gene_h
 
-def world_positions(cells, params):
-    """Pooled genomes with positions shifted to grid coordinates."""
-    shifted = []
-    for r in range(params["grid_h"]):
-        for c in range(params["grid_w"]):
-            copy = cells[r][c].copy()
-            copy[:, X] = (c * params["cell_size"]) + copy[:, X]
-            copy[:, Y] = (r * params["cell_size"]) + copy[:, Y]
-            shifted.append(copy)
-    return np.concatenate(shifted)
-
-def animate_grid(gene_h, cell_h, params):
-    fig, ax = plt.subplots()
-    size = params["cell_size"]
-
-    def update(frame):
-        ax.clear()
-        ax.set_xlim(0, params["grid_w"] * size)
-        ax.set_ylim(0, params["grid_h"] * size)
-        ax.set_aspect("equal")
-        ax.invert_yaxis()
-
-        for r in range(params["grid_h"]):
-            for c in range(params["grid_w"]):
-                ax.add_patch(plt.Rectangle((c * size, r * size), size, size, fill=False, edgecolor='k', lw=2))
-                dead = frame > 0 and cell_h[(r, c)]["pop"][frame - 1] == 0
-                if dead:
-                    x0, y0 = c * size, r * size
-                    x1, y1 = x0 + size, y0 + size
-                    ax.plot([x0, x1], [y0, y1], color="red", lw=4)
-                    ax.plot([x0, x1], [y1, y0], color="red", lw=4)
-
-        gene_f = gene_h[frame]
-        bearders = gene_f[:, BEARD] > 0.5
-        edge = np.where(bearders, "green", "none")
-        ax.scatter(gene_f[:, X], gene_f[:, Y], c=gene_f[:, EFFORT], cmap="coolwarm", vmin=0, vmax=1,
-                   marker="s", s=30, edgecolors=edge, linewidths=1.5)
-        ax.set_title(f"Step {frame}")
-
-    return FuncAnimation(fig, update, frames=len(gene_h), interval=400, repeat=False)
-                    
-def main():
+def run_group_scenario(scenario):
     """
+    Runs one group-selection scene with run_group_env().
+    Returns params and run histories.
+    """
+    params = {**prb.TOTAL_PARAMS}
+    params.update(scenario["overrides"])
+    cell_h, global_h, col_h, gene_h = prb.run_group_env(params, scenario["seed"], record=True)
+    return params, cell_h, global_h, col_h, gene_h
+              
+def main():
+    """ 
     Runs entire demo where it shows three scenarios of genetic algorithm populations.
         1) No green-beards, population goes extinct early on.
         2) Partial green-beard, where some of population are green-beards with some 
@@ -97,7 +63,7 @@ def main():
     Generates a histogram animation showing the effort levels for gathering and 
     population count. Then lastly, a plot of the population of prey and scavengers
     over the entire run per step.
-    """
+    """ 
     print("Runs three separate scenarios for genetic algorithm environment."
           "\n Scenario 1) No green-beard population."
           "\n Scenario 2) Partial green-beard population."
