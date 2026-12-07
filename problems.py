@@ -12,7 +12,7 @@ from matplotlib.animation import FuncAnimation
 from algorithms import GA_PARAMS, SELECTION_PARAMS, create_population, mutate_group, next_gen
 
 # Column positions in each cell's genome array
-EFFORT, BEARD, X, Y = 0, 1, 2, 3
+EFFORT, BEARD, X, Y  = 0, 1, 2, 3
 
 # Key for statistics recorded during run
 STAT_KEYS = ["pop", "mean_eff", "beard", "beard_eff", "nonbeard_eff", "prey"]
@@ -45,7 +45,6 @@ GRID_PARAMS = {
    "n_moves": 3,           # number of moves that can be taken in a step
    "neutral_eff": 0.5,     # fixed cutoff between attract and repel
    "gb_attract": 0.5,      # weight for green beards to be attracted to other green beards
-   "migrate_prob": 0.0,    # chance of scavenger moving to new cell
    "spawn_sd": 1,          # standard deviation of how far offspring spawns from parent
 }
 
@@ -346,7 +345,8 @@ def run_env(params, seed, steps, record=True):
       - Population statistics
    
    After each step statistics in STAT_KEYS are produced for each cell and global.
-   Returns two stat dicts (cell_h and global_h) and a stat list (gene_h).
+   Returns two stat dicts (cell_h and global_h), a stat list (gene_h), and stats 
+   for clusters.
    """
    np.random.seed(seed)
 
@@ -405,6 +405,8 @@ def run_env(params, seed, steps, record=True):
       if len(all_gen) == 0:
          break
 
+   global_h["clusters"] = cluster_stats(cells, params)
+
    return cell_h, global_h, gene_h
 
 def run_group_env(params, seed, record=True):
@@ -412,8 +414,9 @@ def run_group_env(params, seed, record=True):
    Runs environment as group selection on the grid. Each column is its own 
    competition, cells in column are competing groups. Each generation every
    cell is evaluated using evaluate_group, winner cell's genomes and prey are
-   copied across column's cells and genomes of each copy are mutated.
-   Returns cell_h, global_h, col_h (per column winner row and score), and gene_h.
+   copied across column's cells and genomes of each copy are mutated. 
+   Returns cell_h, global_h, col_h (per column winner row and score), gene_h,
+   and stats for clusters.
    """
    np.random.seed(seed)
 
@@ -457,6 +460,8 @@ def run_group_env(params, seed, record=True):
 
       if not prey.any():
          break
+
+   global_h["clusters"] = cluster_stats(cells, params)
 
    return cell_h, global_h, col_h, gene_h
 
@@ -506,9 +511,11 @@ def last_valid(vals):
 
 def summarize_run(global_h, cell_h, gene_h, params):
    """
-   Produces summary statistics for an individual selection run. Tells when 
-   the prey population collapses (when prey is 10% of carry capacity) and
-   when scavenger population freezes (step after last diff index i +1).
+   Produces summary statistics for an individual selection run. The 
+   variable first_collapse is a step index (entry in global_h per step) 
+   showing when prey population collapses (when prey is 10% of carry
+   capacity) and freeze_step when scavenger population freezes (step 
+   after last diff index i + 1).
    Returns dictionary of:
    extinct, ext_step, start_mean, final_mean, mean_diff, final_prey, final_pop,
    final_beard, final_beard_effort, final_nonbeard_effort, cells_alive,
@@ -549,31 +556,27 @@ def summarize_run(global_h, cell_h, gene_h, params):
            "first_zero": first_zero, "peak_pop": max(pop_h), "frozen": frozen,
            "freeze_step": freeze_step}
 
-def summarize_group_run(global_h, cell_h, col_h, gene_h, params):
+def summarize_group_run(global_h, col_h, gene_h, params):
    """
-   Produces summary statistics for an group selection run. Tells when 
-   the prey population collapses (when prey is 10% of carry capacity).
+   Produces summary statistics for an group selection run. Contains
+   first_collpase as a generation index (entry in global_h per gen) 
+   that tells when prey collapses.
    Returns dictionary of: 
-   n_gens, start_mean, final_mean, mean_diff, start_score, final_score,
-   score_diff, final_pop, final_prey, final_beard, final_beard_effort,
-   final_nonbeard_effort, cells_alive, cells_extinct, first_collapse, stopped_early.
+   n_gens, start_mean, final_mean, mean_diff, final_score, final_prey, 
+   final_beard, final_beard_effort, final_nonbeard_effort,
+   first_collapse, stopped_early.
    """
    score_h = np.mean([col_h[c]["score"] for c in col_h], axis=0)
-   pop_h, prey_h = global_h["pop"], global_h["prey"]
+   _, prey_h = global_h["pop"], global_h["prey"]
    final_prey = float(prey_h[-1])
    n_gens = int(len(prey_h))
-   final_pop = int(pop_h[-1])
 
    strt_mean = float(np.mean(gene_h[0][:, EFFORT]))
    final_mean = last_valid(global_h["mean_eff"])
-   strt_score = float(score_h[0])
    final_score = float(score_h[-1])
    final_beard = last_valid(global_h["beard"])
    final_beard_eff = last_valid(global_h["beard_eff"])
    final_nonbeard_eff = last_valid(global_h["nonbeard_eff"])
-
-   cells_alive = int(sum(cell_h[r, c]["pop"][-1] > 0 for r, c in cell_h))
-   cells_extinct = len(cell_h) - cells_alive
 
    threshold = 0.1 * params["carry_cap"]
    collapse_arr = np.where(np.array(prey_h) < threshold)[0]
@@ -581,11 +584,30 @@ def summarize_group_run(global_h, cell_h, col_h, gene_h, params):
    stopped_early = n_gens < params["gens"]
 
    return {"n_gens": n_gens, "start_mean": strt_mean, "final_mean": final_mean,
-           "mean_diff": final_mean - strt_mean, "start_score": strt_score, "final_score": final_score,
-           "score_diff": final_score - strt_score, "final_pop": final_pop, "final_prey": final_prey,
-           "final_beard": final_beard, "final_beard_effort": final_beard_eff,
-           "final_nonbeard_effort": final_nonbeard_eff, "cells_alive": cells_alive,
-           "cells_extinct": cells_extinct, "first_collapse": first_collapse, "stopped_early": stopped_early}
+           "mean_diff": final_mean - strt_mean, "final_score": final_score,
+           "final_prey": final_prey, "final_beard": final_beard,
+           "final_beard_effort": final_beard_eff, "final_nonbeard_effort": final_nonbeard_eff,
+           "first_collapse": first_collapse, "stopped_early": stopped_early}
+
+def cluster_stats(cells, params):
+   """Returns number of green beard clusters and largest cluster's share of bearders."""
+   sizes = []
+   for row in cells:
+      for genomes in row:
+         bearders = genomes[genomes[:, BEARD] > 0.5]
+         if len(bearders) == 0:
+            continue
+         pos = bearders[:, [X, Y]]
+         vecs = pos[None, :, :] - pos[:, None, :]
+         dis = np.linalg.norm(vecs, axis=2)
+         adj = (dis < params["radius"]) & (dis > 0)
+         labels = label_cluster(adj)
+         sizes.extend(np.unique(labels, return_counts=True)[1])
+   
+   if not sizes:
+      return 0, np.nan
+
+   return len(sizes), max(sizes) / sum(sizes)
 
 def plot_populations(prey_h, pop_h):
    """
