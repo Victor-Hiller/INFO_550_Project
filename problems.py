@@ -426,7 +426,7 @@ def run_group_env(params, seed, record=True):
    gene_h = []
 
    if record:
-      gene_h.append(np.concatenate([g for row in cells for g in row]))
+      gene_h.append(world_positions(cells, params))
 
    for gen in range(params["gens"]):
       scores = np.zeros((params["grid_h"], params["grid_w"]))
@@ -440,7 +440,7 @@ def run_group_env(params, seed, record=True):
 
       record_stats(global_h, all_gen, mean_prey)
       if record:
-         gene_h.append(all_gen)
+         gene_h.append(world_positions(cells, params))
 
       for r in range(params["grid_h"]):
          for c in range(params["grid_w"]):
