@@ -9,9 +9,9 @@ IND_STEPS = 200
 
 BASE = {"gb_switch": False, "gb_flip": 0}
 
-GROUP_PARAMS = {"mut_sd": None, "eval_steps": None, "gens": None}
+GROUP_PARAMS = {"mut_sd": 0.1, "eval_steps": 5, "gens": 40}
 
-FIELDS = ["comp", "arm" "alloc", "seed", "steps," "start_mean", "final_mean",
+FIELDS = ["comparison", "arm", "alloc", "seed", "steps", "start_mean", "final_mean",
           "mean_diff", "final_prey", "collapsed", "extinct"]
 
 def build_selection_alloc():
@@ -21,6 +21,10 @@ def build_selection_alloc():
         for alloc in ("tiered", "proportional"):
             configs.append((arm, {"alloc": alloc}))
     return configs
+
+COMPARISONS = {
+    "selection_alloc": build_selection_alloc,
+}
 
 def run_single_config(name, arm, overrides, seed):
     """Single config and seed to one row dict labeled by FIELDS."""
@@ -40,9 +44,23 @@ def run_single_config(name, arm, overrides, seed):
             "collapsed": s["first_collapse"] is not None,
             "extinct": s["extinct"] if arm == "individual" else ""}
 
-
 def write_csv(rows, path):
     with open(path, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=FIELDS)
         w.writeheader()
         w.writerows(rows)
+
+def main(names, seeds):
+    for name in names:
+        rows = []
+
+        for arm, overrides in COMPARISONS[name]():
+            for seed in seeds:
+                rows.append(run_single_config(name, arm, overrides, seed))
+                print(f"{name} | {arm} | {overrides} | {len(seeds)} seeds done")
+
+        write_csv(rows, f"results_{name}.csv")
+        print(f"wrote results_{name}.csv ({len(rows)} rows)")
+
+if __name__ == "__main__":
+    main(COMPARISONS, SEEDS)
