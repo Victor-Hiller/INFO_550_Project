@@ -41,21 +41,20 @@ EFFORT, BEARD, X, Y = 0, 1, 2, 3
 
 GA_PARAMS = {
   # Scavenger parameters
-  "scav_strt": 20,      # starting population of scavengers
-  "scav_eff": 0.75,     # effort amount for population when fixed
-  "mut_sd": 0.03,       # gaussian noise added to offspring's effort
-  "rand_eff": True,     # switch for randomizing effort at start, random is uniform in [0,1]
-  "radius": 2.0,        # radius a scavenger can "sense" around itself within the grid
-  "repro": "sexual",    # changes how reproduction functions, either sexual or asexual
+  "scav_strt": 20,        # starting population of scavengers
+  "scav_eff": 0.75,       # effort amount for population when fixed
+  "mut_sd": 0.03,         # gaussian noise added to offspring's effort
+  "rand_eff": True,       # switch for randomizing effort at start, random is uniform in [0,1]
+  "radius": 2.0,          # radius a scavenger can "sense" around itself within the grid
+  "repro": "sexual",      # changes how reproduction functions, either sexual or asexual
   # Green-beard
-  "gb_switch": False,   # switch for toggling on and off green-beard population
-  "gb_strt": 0.2,       # fraction of starting population that has green-beard
-  "gb_flip": 0.01,      # probability of flipping beard gene in both directions
+  "gb_switch": False,     # switch for toggling on and off green-beard population
+  "gb_strt": 0.2,         # fraction of starting population that has green-beard
+  "gb_flip": 0.01,        # probability of flipping beard gene in both directions
 }
 
 SELECTION_PARAMS = {
-  "alloc": "proportional",    # "tiered" (tiers of food allocation) or "proportional" (individual proportional selection)
-  "n_groups": 3,              # number of competing populations in group selection
+  "alloc": "proportional",    # changes how food is allocated, tiered or proportional
   "grp_mut_frac": 0.2,        # fraction of each group's scavengers that are mutated
   "eval_steps": 10,           # steps each group runs before evaluation for next generation
   "gens": 50,                 # rounds of group selection
