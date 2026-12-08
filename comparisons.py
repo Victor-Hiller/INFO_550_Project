@@ -91,4 +91,4 @@ def main(names, seeds):
         print(f"wrote results_{name}.csv ({len(rows)} rows)")
 
 if __name__ == "__main__":
-    main(["scope"], SEEDS)
+    main([list(COMPARISONS)], SEEDS)
