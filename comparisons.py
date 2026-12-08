@@ -14,6 +14,16 @@ GROUP_PARAMS = {"mut_sd": 0.1, "eval_steps": 5, "gens": 40}
 FIELDS = ["comparison", "arm", "alloc", "seed", "steps", "start_mean", "final_mean",
           "mean_diff", "final_prey", "collapsed", "extinct"]
 
+def build_sharing():
+    """Individual tiered: gb sharing off vs on, gb_shr = 0 control."""
+    base = {"alloc": "tiered", "gb_scope": "global"}
+    configs = []
+    configs.append(("individual", {**base, "gb_switch": False}))
+    for shr in (0.0, 0.5, 0.8):
+        configs.append(("individual", {**base, "gb_switch": True, "gb_strt": 0.7, "gb_shr": shr}))
+        configs.append(("individual", {**base, "gb_switch": True, "gb_strt": 0.3, "gb_shr": shr}))
+    return configs
+
 def build_selection_alloc():
     """Returns list of (arm, overrides) for selection x allocation."""
     configs = []
@@ -24,6 +34,7 @@ def build_selection_alloc():
 
 COMPARISONS = {
     "selection_alloc": build_selection_alloc,
+    "sharing": build_sharing,
 }
 
 def run_single_config(name, arm, overrides, seed):
